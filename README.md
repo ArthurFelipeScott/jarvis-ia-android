@@ -7,6 +7,8 @@ Prototype Android assistant built with Kotlin and Jetpack Compose.
 - Android speech-to-text commands
 - Prepare WhatsApp messages for review before opening the app
 - Search for a song and start Spotify playback after account authorization
+- Get today's weather forecast in the chat
+- Ask Gemini general questions in the chat
 - Open Instagram
 - Text fallback for commands
 - Play Store fallback when an app is not installed
@@ -28,6 +30,8 @@ Example commands:
 - "Abrir Instagram"
 
 For WhatsApp, confirm the draft in Jarvis, choose a conversation in WhatsApp, then tap **Send** yourself. Jarvis does not send messages silently.
+
+Ask "previsão do tempo em Lisboa" to get current conditions and today's high, low, and rain chance without opening another app. General questions and "pesquisar..." requests are answered in the chat by Gemini; they require a Gemini API key in Settings and are not live web searches.
 
 ## Spotify playback
 

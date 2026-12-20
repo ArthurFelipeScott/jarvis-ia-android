@@ -36,7 +36,11 @@ object GeminiClient {
 
     fun hasApiKey(context: Context): Boolean = getApiKey(context).isNotBlank()
 
-    fun ask(context: Context, messages: List<JarvisMessage>): String {
+    fun ask(
+        context: Context,
+        messages: List<JarvisMessage>,
+        searchPrompt: String? = null
+    ): String {
         val apiKey = getApiKey(context)
         require(apiKey.isNotBlank()) {
             "Adicione uma API key gratuita do Google AI Studio nas configurações."
@@ -44,12 +48,22 @@ object GeminiClient {
 
         val contents = JSONArray()
         val recentMessages = messages.filter { it.text.isNotBlank() }.takeLast(12)
-        recentMessages.forEach { message ->
+        val lastUserMessage = recentMessages.indexOfLast { !it.fromJarvis }
+        recentMessages.forEachIndexed { index, message ->
             val content = JSONObject()
                 .put("role", if (message.fromJarvis) "model" else "user")
                 .put(
                     "parts",
-                    JSONArray().put(JSONObject().put("text", message.text))
+                    JSONArray().put(
+                        JSONObject().put(
+                            "text",
+                            if (index == lastUserMessage && searchPrompt != null) {
+                                searchPrompt
+                            } else {
+                                message.text
+                            }
+                        )
+                    )
                 )
             contents.put(content)
         }
@@ -61,7 +75,9 @@ object GeminiClient {
                     "text",
                     "Você é Jarvis, um assistente pessoal útil em português do Brasil. " +
                         "Responda de forma clara, direta e natural. " +
-                        "Pode ajudar a conversar, escrever, explicar, planejar e responder perguntas."
+                        "Pode ajudar a conversar, escrever, explicar, planejar e responder perguntas. " +
+                        "Não afirme que verificou dados em tempo real se não tiver acesso a eles; " +
+                        "quando não souber, diga isso claramente."
                 )
             )
         )

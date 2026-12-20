@@ -144,6 +144,15 @@ fun JarvisChatScreen(
         }
     }
 
+    fun searchPrompt(prompt: String): String {
+        val query = prompt.replace(
+            Regex("""(?i)^(?:pesquisar|buscar na web|google)\b(?:\s+(?:por|sobre))?\s*"""),
+            ""
+        ).trim()
+        return "Responda diretamente no chat sobre: $query. " +
+            "Se a resposta depender de informação atual que você não consegue verificar, avise com clareza."
+    }
+
     fun send(text: String) {
         val prompt = text.trim()
         if (prompt.isEmpty() || isThinking) return
@@ -153,12 +162,14 @@ fun JarvisChatScreen(
         val isSpotifyConnectionRequest =
             prompt.contains("conectar spotify", ignoreCase = true) ||
                 prompt.contains("autorizar spotify", ignoreCase = true)
-        val appCommand =
-            if (whatsappMessage == null && spotifyTrack == null && !isSpotifyConnectionRequest) {
-                detectAppCommand(prompt)
-            } else {
-                null
-            }
+        val weatherQuestion = WeatherClient.isWeatherQuestion(prompt)
+        val detectedCommand = detectAppCommand(prompt)
+        val appCommand = if (
+            whatsappMessage == null &&
+            spotifyTrack == null &&
+            !isSpotifyConnectionRequest &&
+            !weatherQuestion
+        ) detectedCommand else null
         messages.add(JarvisMessage(prompt, false))
         input = ""
 
@@ -187,10 +198,41 @@ fun JarvisChatScreen(
             return
         }
 
-        if (appCommand != null) {
-            val reply = executeAppCommand(context, appCommand, prompt)
-            messages.add(JarvisMessage(reply, true))
+        if (weatherQuestion) {
+            val location = WeatherClient.locationFromQuestion(prompt)
+            if (location.isBlank()) {
+                messages.add(JarvisMessage("De qual cidade você quer saber a previsão?", true))
+                return
+            }
+            isThinking = true
+            val loadingIndex = messages.size
+            messages.add(JarvisMessage("", true, true))
+            scope.launch {
+                try {
+                    val reply = withContext(Dispatchers.IO) {
+                        WeatherClient.forecast(location)
+                    }
+                    if (loadingIndex < messages.size) messages[loadingIndex] =
+                        JarvisMessage(reply, true)
+                } catch (error: Exception) {
+                    if (loadingIndex < messages.size) messages[loadingIndex] =
+                        JarvisMessage(
+                            error.message ?: "Não consegui buscar a previsão do tempo.",
+                            true
+                        )
+                } finally {
+                    isThinking = false
+                }
+            }
             return
+        }
+
+        if (appCommand != null) {
+            if (appCommand != "search") {
+                val reply = executeAppCommand(context, appCommand, prompt)
+                messages.add(JarvisMessage(reply, true))
+                return
+            }
         }
 
         if (!GeminiClient.hasApiKey(context)) {
@@ -210,7 +252,11 @@ fun JarvisChatScreen(
         scope.launch {
             try {
                 val reply = withContext(Dispatchers.IO) {
-                    GeminiClient.ask(context, messages.filter { !it.isLoading })
+                    GeminiClient.ask(
+                        context,
+                        messages.filter { !it.isLoading },
+                        searchPrompt = if (appCommand == "search") searchPrompt(prompt) else null
+                    )
                 }
                 if (loadingIndex < messages.size) messages[loadingIndex] =
                     JarvisMessage(reply, true)
