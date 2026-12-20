@@ -119,7 +119,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         }
 
         if (appCommand != null) {
-            val reply = executeAppCommand(context, appCommand)
+            val reply = executeAppCommand(context, appCommand, prompt)
             messages.add(JarvisMessage(reply, true))
             return
         }
