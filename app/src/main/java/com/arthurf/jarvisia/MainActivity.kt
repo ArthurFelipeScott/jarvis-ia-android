@@ -70,28 +70,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        pendingWhatsAppMessage?.let { message ->
-            AlertDialog(
-                onDismissRequest = { pendingWhatsAppMessage = null },
-                title = { Text("Confirmar resposta") },
-                text = { Text(message) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingWhatsAppMessage = null
-                            messages.add(JarvisMessage(openWhatsAppDraft(context, message), true))
-                        }
-                    ) {
-                        Text("Abrir WhatsApp")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingWhatsAppMessage = null }) {
-                        Text("Cancelar")
-                    }
-                }
-            )
-        }
     }
 }
 
@@ -230,6 +208,29 @@ fun JarvisScreen(onMicPermissionGranted: () -> Intent) {
                 IconButton(onClick = { send(input) }, modifier = Modifier.padding(start = 4.dp)) {
                     Icon(Icons.Default.Send, contentDescription = "Enviar")
                 }
+            }
+
+            pendingWhatsAppMessage?.let { message ->
+                AlertDialog(
+                    onDismissRequest = { pendingWhatsAppMessage = null },
+                    title = { Text("Confirmar resposta") },
+                    text = { Text(message) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                pendingWhatsAppMessage = null
+                                messages.add(JarvisMessage(openWhatsAppDraft(context, message), true))
+                            }
+                        ) {
+                            Text("Abrir WhatsApp")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingWhatsAppMessage = null }) {
+                            Text("Cancelar")
+                        }
+                    }
+                )
             }
         }
     }
