@@ -66,27 +66,12 @@ class MainActivity : ComponentActivity() {
         authCallback.value = intent.data?.takeIf { it.scheme == "jarvisia" }
         setContent {
             JarvisTheme {
-                JarvisScreen(
-                    authCallbackUri = authCallback.value,
-                    onAuthCallbackConsumed = { authCallback.value = null },
+                JarvisChatScreen(
                     onMicPermissionGranted = {
                         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "O que devo fazer?")
-                        }
-                    },
-                    onConnectSpotify = { pendingTrack ->
-                        try {
-                            startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    SpotifyAuth.authorizationUri(this, pendingTrack)
-                                )
-                            )
-                            true
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            false
                         }
                     }
                 )
@@ -116,7 +101,11 @@ fun JarvisTheme(content: @Composable () -> Unit) {
     )
 }
 
-data class JarvisMessage(val text: String, val fromJarvis: Boolean)
+data class JarvisMessage(
+    val text: String,
+    val fromJarvis: Boolean,
+    val isLoading: Boolean = false
+)
 
 @Composable
 fun JarvisScreen(
