@@ -17,6 +17,8 @@ GitHub Actions builds a debug APK on pushes to `main` and on manual runs. To dow
 
 The build requires Android SDK 35 and JDK 17. On the phone, allow installation from the browser or file manager when Android asks.
 
+The chat uses the Gemini API. Add a Google AI Studio API key in the app settings; the key is encrypted on-device and is not included in the repository or APK.
+
 Example commands:
 
 - "Abrir WhatsApp"

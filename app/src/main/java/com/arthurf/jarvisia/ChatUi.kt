@@ -72,7 +72,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         )
     }
     var input by remember { mutableStateOf("") }
-    var apiKeyInput by remember { mutableStateOf(OpenAIClient.getApiKey(context)) }
+    var apiKeyInput by remember { mutableStateOf(GeminiClient.getApiKey(context)) }
     var showSettings by remember { mutableStateOf(false) }
     var isThinking by remember { mutableStateOf(false) }
 
@@ -124,11 +124,11 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
             return
         }
 
-        if (!OpenAIClient.hasApiKey(context)) {
+        if (!GeminiClient.hasApiKey(context)) {
             showSettings = true
             messages.add(
                 JarvisMessage(
-                    "Para responder como um assistente de IA, configure sua chave da API da OpenAI.",
+                    "Para responder como um assistente de IA, configure sua chave do Gemini.",
                     true
                 )
             )
@@ -141,7 +141,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         scope.launch {
             try {
                 val reply = withContext(Dispatchers.IO) {
-                    OpenAIClient.ask(context, messages.filter { !it.isLoading })
+                    GeminiClient.ask(context, messages.filter { !it.isLoading })
                 }
                 if (loadingIndex < messages.size) messages[loadingIndex] =
                     JarvisMessage(reply, true)
@@ -204,18 +204,18 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
-            title = { Text("Configurar OpenAI") },
+            title = { Text("Configurar Gemini") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Cole uma chave da API da OpenAI. " +
+                        "Cole uma chave gratuita do Google AI Studio. " +
                             "Ela fica armazenada apenas neste celular."
                     )
                     OutlinedTextField(
                         value = apiKeyInput,
                         onValueChange = { apiKeyInput = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("OpenAI API key") },
+                        label = { Text("Gemini API key") },
                         singleLine = true
                     )
                 }
@@ -223,7 +223,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        OpenAIClient.saveApiKey(context, apiKeyInput)
+                        GeminiClient.saveApiKey(context, apiKeyInput)
                         showSettings = false
                     }
                 ) {
