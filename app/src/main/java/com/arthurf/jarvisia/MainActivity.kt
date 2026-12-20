@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import androidx.compose.runtime.mutableStateOf
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -37,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,25 +53,51 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val authCallback = mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        authCallback.value = intent.data?.takeIf { it.scheme == "jarvisia" }
         setContent {
             JarvisTheme {
                 JarvisScreen(
+                    authCallbackUri = authCallback.value,
+                    onAuthCallbackConsumed = { authCallback.value = null },
                     onMicPermissionGranted = {
                         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "O que devo fazer?")
                         }
+                    },
+                    onConnectSpotify = { pendingTrack ->
+                        try {
+                            startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    SpotifyAuth.authorizationUri(this, pendingTrack)
+                                )
+                            )
+                            true
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            false
+                        }
                     }
                 )
             }
         }
+    }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        authCallback.value = intent.data?.takeIf { it.scheme == "jarvisia" }
     }
 }
 
@@ -91,8 +119,14 @@ fun JarvisTheme(content: @Composable () -> Unit) {
 data class JarvisMessage(val text: String, val fromJarvis: Boolean)
 
 @Composable
-fun JarvisScreen(onMicPermissionGranted: () -> Intent) {
+fun JarvisScreen(
+    authCallbackUri: Uri?,
+    onAuthCallbackConsumed: () -> Unit,
+    onMicPermissionGranted: () -> Intent,
+    onConnectSpotify: (String?) -> Boolean
+) {
     val context = LocalContext.current
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
     val messages = remember { mutableStateListOf(
         JarvisMessage(
             "Olá! Posso abrir apps, buscar músicas no Spotify ou preparar uma resposta. " +
@@ -104,12 +138,57 @@ fun JarvisScreen(onMicPermissionGranted: () -> Intent) {
     var listening by remember { mutableStateOf(false) }
     var pendingWhatsAppMessage by remember { mutableStateOf<String?>(null) }
 
+    fun playTrack(trackName: String) {
+        messages.add(JarvisMessage("Procurando “$trackName” e iniciando a reprodução no Spotify…", true))
+        coroutineScope.launch {
+            try {
+                val reply = withContext(Dispatchers.IO) {
+                    SpotifyAuth.playTrack(context, trackName)
+                }
+                messages.add(JarvisMessage(reply, true))
+            } catch (error: Exception) {
+                messages.add(
+                    JarvisMessage(
+                        error.message ?: "Não foi possível iniciar a reprodução no Spotify.",
+                        true
+                    )
+                )
+            }
+        }
+    }
+
+    fun requestTrack(trackName: String) {
+        if (SpotifyAuth.isConnected(context)) {
+            playTrack(trackName)
+        } else if (onConnectSpotify(trackName)) {
+            messages.add(
+                JarvisMessage(
+                    "Autorize o Jarvis no Spotify no navegador. Depois da autorização, vou iniciar “$trackName”.",
+                    true
+                )
+            )
+        } else {
+            messages.add(JarvisMessage("Não consegui abrir o navegador para conectar ao Spotify.", true))
+        }
+    }
+
     fun handleCommand(command: String) {
         messages.add(JarvisMessage(command, false))
         val replyText = parseWhatsAppReply(command)
+        val trackName = extractTrackName(command)
         if (replyText != null) {
             pendingWhatsAppMessage = replyText
             messages.add(JarvisMessage("Preparei uma resposta. Revise e confirme antes de abrir o WhatsApp.", true))
+        } else if (trackName != null) {
+            requestTrack(trackName)
+        } else if (command.contains("conectar spotify", ignoreCase = true) ||
+            command.contains("autorizar spotify", ignoreCase = true)
+        ) {
+            if (onConnectSpotify(null)) {
+                messages.add(JarvisMessage("Abrindo a autorização segura do Spotify no navegador.", true))
+            } else {
+                messages.add(JarvisMessage("Não consegui abrir o navegador para conectar ao Spotify.", true))
+            }
         } else {
             messages.add(JarvisMessage(executeCommand(context, command), true))
         }
@@ -156,6 +235,31 @@ fun JarvisScreen(onMicPermissionGranted: () -> Intent) {
         input = ""
     }
 
+    LaunchedEffect(Unit) {
+        if (authCallbackUri == null) startListening()
+    }
+
+    LaunchedEffect(authCallbackUri) {
+        val callback = authCallbackUri ?: return@LaunchedEffect
+        messages.add(JarvisMessage("Concluindo a conexão segura com o Spotify…", true))
+        try {
+            val result = withContext(Dispatchers.IO) {
+                SpotifyAuth.handleCallback(context, callback)
+            }
+            messages.add(JarvisMessage("Spotify conectado.", true))
+            result.pendingTrack?.let(::playTrack)
+        } catch (error: Exception) {
+            messages.add(
+                JarvisMessage(
+                    error.message ?: "Não foi possível concluir a conexão com o Spotify.",
+                    true
+                )
+            )
+        } finally {
+            onAuthCallbackConsumed()
+        }
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text(
@@ -182,6 +286,18 @@ fun JarvisScreen(onMicPermissionGranted: () -> Intent) {
                 QuickAction("WhatsApp", Icons.Default.Send) { send("abrir whatsapp") }
                 QuickAction("Spotify", Icons.Default.MusicNote) { send("abrir spotify") }
                 QuickAction("Instagram", Icons.Default.Share) { send("abrir instagram") }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                QuickAction("Conectar Spotify", Icons.Default.MusicNote) {
+                    if (onConnectSpotify(null)) {
+                        messages.add(JarvisMessage("Abrindo a autorização segura do Spotify no navegador.", true))
+                    } else {
+                        messages.add(JarvisMessage("Não consegui abrir o navegador para conectar ao Spotify.", true))
+                    }
+                }
             }
 
             Row(
@@ -316,6 +432,36 @@ fun executeCommand(context: android.content.Context, rawCommand: String): String
         }
         else -> "Comando não reconhecido. Tente: abrir WhatsApp, tocar música no Spotify ou abrir Instagram."
     }
+}
+
+fun extractTrackName(rawCommand: String): String? {
+    val command = rawCommand.trim()
+    val normalized = command.lowercase(Locale("pt", "BR"))
+    val prefixes = listOf(
+        "quero tocar ",
+        "quero reproduzir ",
+        "reproduza ",
+        "reproduzir ",
+        "toque ",
+        "toca ",
+        "tocar ",
+        "buscar música ",
+        "buscar musica ",
+        "buscar ",
+        "procure ",
+        "pesquise "
+    )
+    val prefix = prefixes.firstOrNull(normalized::startsWith) ?: return null
+    val query = command.substring(prefix.length)
+        .replace(
+            Regex("^(?:(?:a|uma)\\s+)?(?:música|musica|canção|cancao)\\s+", RegexOption.IGNORE_CASE),
+            ""
+        )
+        .replace(Regex("^chamada\\s+", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s+(?:no|na) spotify$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("^(?:no|na) spotify$", RegexOption.IGNORE_CASE), "")
+        .trim()
+    return query.takeIf(String::isNotBlank)
 }
 
 fun extractAfter(command: String, prefixes: List<String>): String {

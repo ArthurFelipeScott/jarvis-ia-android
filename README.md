@@ -6,7 +6,7 @@ Prototype Android assistant built with Kotlin and Jetpack Compose.
 
 - Android speech-to-text commands
 - Open WhatsApp
-- Open Spotify or search for a song
+- Search for a song and start Spotify playback
 - Open Instagram
 - Text fallback for commands
 - Play Store fallback when an app is not installed
@@ -23,3 +23,13 @@ Example commands:
 - "Abrir Spotify"
 - "Tocar música no Spotify"
 - "Abrir Instagram"
+
+## Spotify playback
+
+The app starts speech recognition when opened. To authorize Spotify, tap **Conectar Spotify** or ask Jarvis to play a song. Register this exact redirect URI in the Spotify Developer Dashboard:
+
+```text
+jarvisia://callback
+```
+
+The app uses Spotify Authorization Code with PKCE; it does not need a Client Secret. Playback through Spotify's Web API requires Premium and an available Spotify playback device. If no device appears, open Spotify on the phone and start playback once, then try the song command again.
