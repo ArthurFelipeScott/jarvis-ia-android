@@ -42,15 +42,35 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
 
     var voiceEnabled by remember { mutableStateOf(true) }
     var ttsReady by remember { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf("") }
 
-    val tts = remember {
-        TextToSpeech(context) { status ->
+    val tts = remember(context) {
+        lateinit var engine: TextToSpeech
+
+        engine = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val result = ttsSetLanguage()
-                ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
-                    result != TextToSpeech.LANG_NOT_SUPPORTED
+                val languageResult =
+                    engine.setLanguage(Locale.forLanguageTag("pt-BR"))
+
+                engine.setSpeechRate(0.95f)
+                engine.setPitch(1.0f)
+
+                if (languageResult != TextToSpeech.LANG_MISSING_DATA &&
+                    languageResult != TextToSpeech.LANG_NOT_SUPPORTED
+                ) {
+                    ttsReady = true
+                    voiceError = ""
+                } else {
+                    ttsReady = false
+                    voiceError = "Idioma português indisponível no Android."
+                }
+            } else {
+                ttsReady = false
+                voiceError = "Não foi possível iniciar a voz."
             }
         }
+
+        engine
     }
 
     DisposableEffect(tts) {
@@ -70,18 +90,24 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
     }
 
     var input by remember { mutableStateOf("") }
-    var apiKeyInput by remember { mutableStateOf(GeminiClient.getApiKey(context)) }
+    var apiKeyInput by remember {
+        mutableStateOf(GeminiClient.getApiKey(context))
+    }
     var showSettings by remember { mutableStateOf(false) }
     var isThinking by remember { mutableStateOf(false) }
 
     fun speak(text: String) {
         if (voiceEnabled && ttsReady && text.isNotBlank()) {
-            tts.speak(
+            val result = tts.speak(
                 text,
                 TextToSpeech.QUEUE_FLUSH,
                 null,
                 "jarvis_response"
             )
+
+            if (result == TextToSpeech.ERROR) {
+                voiceError = "Erro ao reproduzir a voz."
+            }
         }
     }
 
@@ -91,6 +117,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         val spoken = result.data
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()
+
         if (!spoken.isNullOrBlank()) input = spoken
     }
 
@@ -119,13 +146,16 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         if (prompt.isEmpty() || isThinking) return
 
         val spotifyTrack = extractTrackName(prompt)
-        val appCommand = if (spotifyTrack == null) detectAppCommand(prompt) else null
+        val appCommand =
+            if (spotifyTrack == null) detectAppCommand(prompt) else null
 
         messages.add(JarvisMessage(prompt, false))
         input = ""
 
         if (spotifyTrack != null) {
-            messages.add(JarvisMessage("Buscando “$spotifyTrack” no Spotify…", true))
+            messages.add(
+                JarvisMessage("Buscando “$spotifyTrack” no Spotify…", true)
+            )
             launchSpotifyTrack(context, spotifyTrack)
             return
         }
@@ -191,6 +221,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         color = MaterialTheme.colorScheme.background
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+
             ChatTopBar(
                 onNewChat = {
                     tts.stop()
@@ -211,9 +242,11 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item { Spacer(modifier = Modifier.height(8.dp)) }
+
                 items(messages) { message ->
                     ChatBubble(message)
                 }
+
                 item { Spacer(modifier = Modifier.height(8.dp)) }
             }
 
@@ -230,13 +263,12 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
-            title = { Text("Configurar Gemini") },
+            title = { Text("Configurações do JARVIS") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Cole uma chave gratuita do Google AI Studio. " +
-                            "Ela fica armazenada apenas neste celular."
-                    )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Configure sua chave do Gemini.")
 
                     OutlinedTextField(
                         value = apiKeyInput,
@@ -251,7 +283,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Voz do JARVIS",
+                            "Voz do JARVIS",
                             modifier = Modifier.weight(1f)
                         )
 
@@ -262,6 +294,30 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
                                 if (!it) tts.stop()
                             }
                         )
+                    }
+
+                    Text(
+                        text = if (ttsReady) {
+                            "Voz pronta em português."
+                        } else {
+                            voiceError.ifBlank {
+                                "Inicializando mecanismo de voz..."
+                            }
+                        },
+                        color = if (ttsReady) Color(0xFF2EAD65)
+                        else MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp
+                    )
+
+                    TextButton(
+                        onClick = {
+                            if (ttsReady) {
+                                speak("Olá! Sou o JARVIS. Sistema de voz funcionando.")
+                            }
+                        },
+                        enabled = ttsReady && voiceEnabled
+                    ) {
+                        Text("Testar voz")
                     }
                 }
             },
@@ -277,15 +333,11 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
             },
             dismissButton = {
                 TextButton(onClick = { showSettings = false }) {
-                    Text("Cancelar")
+                    Text("Fechar")
                 }
             }
         )
     }
-}
-
-private fun ttsSetLanguage(): Int {
-    return TextToSpeech.LANG_NOT_SUPPORTED
 }
 
 @Composable
@@ -311,6 +363,7 @@ private fun ChatTopBar(
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
             )
+
             Text(
                 text = "Assistente pessoal",
                 fontSize = 12.sp,
@@ -336,7 +389,12 @@ private fun ChatBubble(message: JarvisMessage) {
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
-                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Box(
+                    modifier = Modifier.padding(
+                        horizontal = 16.dp,
+                        vertical = 12.dp
+                    )
+                ) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp
@@ -359,7 +417,10 @@ private fun ChatBubble(message: JarvisMessage) {
             ) {
                 Text(
                     text = message.text,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    modifier = Modifier.padding(
+                        horizontal = 14.dp,
+                        vertical = 11.dp
+                    ),
                     color = if (message.fromJarvis)
                         MaterialTheme.colorScheme.onSurfaceVariant
                     else
@@ -386,7 +447,12 @@ private fun ChatComposer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 8.dp,
+                    bottom = 12.dp
+                ),
             verticalAlignment = Alignment.Bottom
         ) {
             OutlinedTextField(
