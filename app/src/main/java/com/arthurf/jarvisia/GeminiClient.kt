@@ -17,7 +17,7 @@ import javax.crypto.spec.GCMParameterSpec
 object GeminiClient {
     private const val PREFS = "jarvis_ai"
     private const val KEY = "gemini_api_key"
-    private const val MODEL = "gemini-2.5-flash"
+    private const val MODEL = "gemini-3.5-flash-lite"
     private const val KEY_ALIAS = "jarvis_gemini_api_key"
 
     fun saveApiKey(context: Context, apiKey: String) {
