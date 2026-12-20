@@ -4,21 +4,11 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,23 +19,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,12 +32,34 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @Composable
 fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    var voiceEnabled by remember { mutableStateOf(true) }
+    var ttsReady by remember { mutableStateOf(false) }
+
+    val tts = remember {
+        TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val result = ttsSetLanguage()
+                ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
+                    result != TextToSpeech.LANG_NOT_SUPPORTED
+            }
+        }
+    }
+
+    DisposableEffect(tts) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
+
     val messages = remember {
         mutableStateListOf(
             JarvisMessage(
@@ -71,10 +68,22 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
             )
         )
     }
+
     var input by remember { mutableStateOf("") }
     var apiKeyInput by remember { mutableStateOf(GeminiClient.getApiKey(context)) }
     var showSettings by remember { mutableStateOf(false) }
     var isThinking by remember { mutableStateOf(false) }
+
+    fun speak(text: String) {
+        if (voiceEnabled && ttsReady && text.isNotBlank()) {
+            tts.speak(
+                text,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "jarvis_response"
+            )
+        }
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -94,8 +103,10 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
     }
 
     fun startListening() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
         ) {
             speechLauncher.launch(onMicPermissionGranted())
         } else {
@@ -109,6 +120,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
 
         val spotifyTrack = extractTrackName(prompt)
         val appCommand = if (spotifyTrack == null) detectAppCommand(prompt) else null
+
         messages.add(JarvisMessage(prompt, false))
         input = ""
 
@@ -121,6 +133,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         if (appCommand != null) {
             val reply = executeAppCommand(context, appCommand, prompt)
             messages.add(JarvisMessage(reply, true))
+            speak(reply)
             return
         }
 
@@ -138,19 +151,29 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         isThinking = true
         val loadingIndex = messages.size
         messages.add(JarvisMessage("", true, true))
+
         scope.launch {
             try {
                 val reply = withContext(Dispatchers.IO) {
-                    GeminiClient.ask(context, messages.filter { !it.isLoading })
-                }
-                if (loadingIndex < messages.size) messages[loadingIndex] =
-                    JarvisMessage(reply, true)
-            } catch (error: Exception) {
-                if (loadingIndex < messages.size) messages[loadingIndex] =
-                    JarvisMessage(
-                        error.message ?: "Não consegui gerar uma resposta agora.",
-                        true
+                    GeminiClient.ask(
+                        context,
+                        messages.filter { !it.isLoading }
                     )
+                }
+
+                if (loadingIndex < messages.size) {
+                    messages[loadingIndex] = JarvisMessage(reply, true)
+                    speak(reply)
+                }
+            } catch (error: Exception) {
+                val errorMessage = error.message
+                    ?: "Não consegui gerar uma resposta agora."
+
+                if (loadingIndex < messages.size) {
+                    messages[loadingIndex] =
+                        JarvisMessage(errorMessage, true)
+                    speak(errorMessage)
+                }
             } finally {
                 isThinking = false
             }
@@ -170,8 +193,11 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         Column(modifier = Modifier.fillMaxSize()) {
             ChatTopBar(
                 onNewChat = {
+                    tts.stop()
                     messages.clear()
-                    messages.add(JarvisMessage("Nova conversa iniciada.", true))
+                    messages.add(
+                        JarvisMessage("Nova conversa iniciada.", true)
+                    )
                 },
                 onSettings = { showSettings = true }
             )
@@ -211,6 +237,7 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
                         "Cole uma chave gratuita do Google AI Studio. " +
                             "Ela fica armazenada apenas neste celular."
                     )
+
                     OutlinedTextField(
                         value = apiKeyInput,
                         onValueChange = { apiKeyInput = it },
@@ -218,6 +245,24 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
                         label = { Text("Gemini API key") },
                         singleLine = true
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Voz do JARVIS",
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        Switch(
+                            checked = voiceEnabled,
+                            onCheckedChange = {
+                                voiceEnabled = it
+                                if (!it) tts.stop()
+                            }
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -239,8 +284,15 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
     }
 }
 
+private fun ttsSetLanguage(): Int {
+    return TextToSpeech.LANG_NOT_SUPPORTED
+}
+
 @Composable
-private fun ChatTopBar(onNewChat: () -> Unit, onSettings: () -> Unit) {
+private fun ChatTopBar(
+    onNewChat: () -> Unit,
+    onSettings: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -250,7 +302,9 @@ private fun ChatTopBar(onNewChat: () -> Unit, onSettings: () -> Unit) {
         IconButton(onClick = onNewChat) {
             Icon(Icons.Default.Add, contentDescription = "Nova conversa")
         }
+
         Spacer(modifier = Modifier.width(8.dp))
+
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "Jarvis",
@@ -263,6 +317,7 @@ private fun ChatTopBar(onNewChat: () -> Unit, onSettings: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
         }
+
         IconButton(onClick = onSettings) {
             Icon(Icons.Default.Settings, contentDescription = "Configurações")
         }
@@ -281,10 +336,7 @@ private fun ChatBubble(message: JarvisMessage) {
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp
@@ -300,20 +352,18 @@ private fun ChatBubble(message: JarvisMessage) {
                     bottomStart = if (message.fromJarvis) 5.dp else 18.dp,
                     bottomEnd = if (message.fromJarvis) 18.dp else 5.dp
                 ),
-                color =
-                    if (message.fromJarvis)
-                        MaterialTheme.colorScheme.surfaceVariant
-                    else
-                        MaterialTheme.colorScheme.primary
+                color = if (message.fromJarvis)
+                    MaterialTheme.colorScheme.surfaceVariant
+                else
+                    MaterialTheme.colorScheme.primary
             ) {
                 Text(
                     text = message.text,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                    color =
-                        if (message.fromJarvis)
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        else
-                            MaterialTheme.colorScheme.onPrimary
+                    color = if (message.fromJarvis)
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    else
+                        MaterialTheme.colorScheme.onPrimary
                 )
             }
         }
@@ -348,16 +398,24 @@ private fun ChatComposer(
                 minLines = 1,
                 maxLines = 5
             )
+
             Spacer(modifier = Modifier.width(6.dp))
+
             IconButton(
                 onClick = onMic,
                 modifier = Modifier
                     .size(48.dp)
                     .background(Color(0xFF17263A), CircleShape)
             ) {
-                Icon(Icons.Default.Mic, contentDescription = "Falar", tint = Color.White)
+                Icon(
+                    Icons.Default.Mic,
+                    contentDescription = "Falar",
+                    tint = Color.White
+                )
             }
+
             Spacer(modifier = Modifier.width(4.dp))
+
             IconButton(
                 onClick = onSend,
                 enabled = input.isNotBlank() && !isThinking,
@@ -374,11 +432,10 @@ private fun ChatComposer(
                 Icon(
                     Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Enviar",
-                    tint =
-                        if (input.isNotBlank() && !isThinking)
-                            MaterialTheme.colorScheme.onPrimary
-                        else
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                    tint = if (input.isNotBlank() && !isThinking)
+                        MaterialTheme.colorScheme.onPrimary
+                    else
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                 )
             }
         }
