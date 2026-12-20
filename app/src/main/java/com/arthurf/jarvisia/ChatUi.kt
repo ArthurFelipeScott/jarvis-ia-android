@@ -87,15 +87,16 @@ fun JarvisChatScreen(
     var voiceResponse by remember { mutableStateOf(false) }
     var speechEngineReady by remember { mutableStateOf(false) }
     var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var handleVoiceCommand: (String) -> Unit = {}
 
     DisposableEffect(context) {
         val engine = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                engine.language = java.util.Locale("pt", "BR")
                 speechEngineReady = true
             }
         }
         speechEngine = engine
+        engine.language = java.util.Locale("pt", "BR")
         onDispose {
             speechEngine?.stop()
             speechEngine?.shutdown()
@@ -158,7 +159,7 @@ fun JarvisChatScreen(
             ?.firstOrNull()
         if (!spoken.isNullOrBlank()) {
             voiceResponse = true
-            send(spoken, true)
+            handleVoiceCommand(spoken)
         }
     }
 
@@ -316,6 +317,8 @@ fun JarvisChatScreen(
             }
         }
     }
+
+    handleVoiceCommand = { spoken -> send(spoken, true) }
 
     LaunchedEffect(authCallbackUri) {
         val callback = authCallbackUri ?: return@LaunchedEffect
