@@ -86,8 +86,9 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
             openStore(context, packageName)
         }
     }
+}
 
-    fun openAlarm(context: Context, rawCommand: String): String {
+fun openAlarm(context: Context, rawCommand: String): String {
         val normalized = rawCommand.lowercase(Locale("pt", "BR"))
         val exactTime = Regex("""(?:às|as)?\s*(\d{1,2})(?:[:h])(\d{2})""").find(normalized)
         val hourOnly = Regex("""(?:às|as)?\s*(\d{1,2})\s*(?:horas?|h)\b""").find(normalized)
@@ -117,7 +118,7 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
         return "Abrindo o despertador para ${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}."
     }
 
-    fun openReminder(context: Context, rawCommand: String): String {
+fun openReminder(context: Context, rawCommand: String): String {
         val text = rawCommand
             .replace(Regex("""(?i)^(?:lembrar(?:-me)?|lembrete)\b(?:\s+(?:de|para|que))?\s*"""), "")
             .trim()
@@ -127,7 +128,6 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
             data = Uri.parse("content://com.android.calendar/events")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             putExtra(CalendarContract.Events.TITLE, text)
-            putExtra(CalendarContract.Events.AVAILABLE, 1)
         }
         return try {
             context.startActivity(intent)
@@ -137,7 +137,7 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
         }
     }
 
-    fun openCalendar(context: Context, rawCommand: String): String {
+fun openCalendar(context: Context, rawCommand: String): String {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             data = Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -150,7 +150,7 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
         }
     }
 
-    fun openWebSearch(context: Context, rawCommand: String): String {
+fun openWebSearch(context: Context, rawCommand: String): String {
         val query = rawCommand
             .replace(Regex("""(?i)^(?:pesquisar|buscar na web|google)\b(?:\s+(?:por|sobre))?\s*"""), "")
             .trim()
@@ -163,7 +163,7 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
         else "Pesquisando “$query” na web."
     }
 
-    fun openWeather(context: Context, rawCommand: String): String {
+fun openWeather(context: Context, rawCommand: String): String {
         val location = rawCommand
             .replace(Regex("""(?i)^(?:clima|tempo|previsão|previsao)\b(?:\s+(?:em|de|para))?\s*"""), "")
             .trim()
@@ -176,7 +176,7 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
         return "Abrindo a previsão do tempo."
     }
 
-    fun openShare(context: Context, rawCommand: String): String {
+fun openShare(context: Context, rawCommand: String): String {
         val text = rawCommand
             .replace(Regex("""(?i)^(?:compartilhar|enviar por)\b(?:\s+(?:isto|isso|a mensagem)\s*)?"""), "")
             .trim()
@@ -189,7 +189,7 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
         return "Abrindo as opções de compartilhamento."
     }
 
-    fun saveMemory(context: Context, rawCommand: String): String {
+fun saveMemory(context: Context, rawCommand: String): String {
         val memory = rawCommand
             .replace(Regex("""(?i)^(?:memorizar|lembrar que|lembre que)\b(?:\s+(?:que|de))?\s*"""), "")
             .trim()
@@ -201,7 +201,7 @@ fun launchSpotifyTrack(context: Context, trackName: String) {
         return "Anotei: $memory"
     }
 
-    fun readMemory(context: Context): String {
+fun readMemory(context: Context): String {
         val memories = context.getSharedPreferences("jarvis_memory", Context.MODE_PRIVATE)
             .getStringSet("items", emptySet())
             .orEmpty()
