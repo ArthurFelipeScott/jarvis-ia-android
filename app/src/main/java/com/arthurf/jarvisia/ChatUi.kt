@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +74,7 @@ fun JarvisChatScreen(
     val messages = remember {
         mutableStateListOf(
             JarvisMessage(
-                "Olá! Sou o Jarvis. Pode falar ou escrever o que você precisa.",
+                "J.A.R.V.I.S. operacional. Sistemas disponíveis para assistência.",
                 true
             )
         )
@@ -82,6 +84,34 @@ fun JarvisChatScreen(
     var showSettings by remember { mutableStateOf(false) }
     var isThinking by remember { mutableStateOf(false) }
     var pendingWhatsAppMessage by remember { mutableStateOf<String?>(null) }
+    var voiceResponse by remember { mutableStateOf(false) }
+    var speechEngineReady by remember { mutableStateOf(false) }
+    var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+
+    DisposableEffect(context) {
+        val engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engine.language = java.util.Locale("pt", "BR")
+                speechEngineReady = true
+            }
+        }
+        speechEngine = engine
+        onDispose {
+            speechEngine?.stop()
+            speechEngine?.shutdown()
+        }
+    }
+
+    fun speak(text: String) {
+        if (voiceResponse && speechEngineReady) {
+            speechEngine?.speak(
+                text,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "jarvis_response"
+            )
+        }
+    }
 
     fun playTrack(trackName: String) {
         messages.add(JarvisMessage("Procurando “$trackName” e iniciando a reprodução no Spotify…", true))
@@ -91,13 +121,16 @@ fun JarvisChatScreen(
                     SpotifyAuth.playTrack(context, trackName)
                 }
                 messages.add(JarvisMessage(reply, true))
+                speak(reply)
             } catch (error: Exception) {
+                val reply = error.message ?: "Não foi possível iniciar a reprodução no Spotify."
                 messages.add(
                     JarvisMessage(
-                        error.message ?: "Não foi possível iniciar a reprodução no Spotify.",
+                        reply,
                         true
                     )
                 )
+                speak(reply)
             }
         }
     }
@@ -123,7 +156,10 @@ fun JarvisChatScreen(
         val spoken = result.data
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()
-        if (!spoken.isNullOrBlank()) input = spoken
+        if (!spoken.isNullOrBlank()) {
+            voiceResponse = true
+            send(spoken, true)
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -153,9 +189,10 @@ fun JarvisChatScreen(
             "Se a resposta depender de informação atual que você não consegue verificar, avise com clareza."
     }
 
-    fun send(text: String) {
+    fun send(text: String, fromVoice: Boolean = false) {
         val prompt = text.trim()
         if (prompt.isEmpty() || isThinking) return
+        if (!fromVoice) voiceResponse = false
 
         val whatsappMessage = parseWhatsAppReply(prompt)
         val spotifyTrack = extractTrackName(prompt)
@@ -175,12 +212,10 @@ fun JarvisChatScreen(
 
         if (whatsappMessage != null) {
             pendingWhatsAppMessage = whatsappMessage
-            messages.add(
-                JarvisMessage(
-                    "Revise a mensagem e confirme para abrir o WhatsApp. Você ainda precisará escolher a conversa e tocar em Enviar.",
-                    true
-                )
-            )
+            val reply = "Revise a mensagem e confirme para abrir o WhatsApp. " +
+                "Você ainda precisará escolher a conversa e tocar em Enviar."
+            messages.add(JarvisMessage(reply, true))
+            speak(reply)
             return
         }
 
@@ -191,9 +226,13 @@ fun JarvisChatScreen(
 
         if (isSpotifyConnectionRequest) {
             if (onConnectSpotify(null)) {
-                messages.add(JarvisMessage("Abrindo a autorização segura do Spotify no navegador.", true))
+                val reply = "Abrindo a autorização segura do Spotify no navegador."
+                messages.add(JarvisMessage(reply, true))
+                speak(reply)
             } else {
-                messages.add(JarvisMessage("Não consegui abrir a autorização do Spotify.", true))
+                val reply = "Não consegui abrir a autorização do Spotify."
+                messages.add(JarvisMessage(reply, true))
+                speak(reply)
             }
             return
         }
@@ -201,7 +240,9 @@ fun JarvisChatScreen(
         if (weatherQuestion) {
             val location = WeatherClient.locationFromQuestion(prompt)
             if (location.isBlank()) {
-                messages.add(JarvisMessage("De qual cidade você quer saber a previsão?", true))
+                val reply = "De qual cidade você quer saber a previsão?"
+                messages.add(JarvisMessage(reply, true))
+                speak(reply)
                 return
             }
             isThinking = true
@@ -214,12 +255,15 @@ fun JarvisChatScreen(
                     }
                     if (loadingIndex < messages.size) messages[loadingIndex] =
                         JarvisMessage(reply, true)
+                    speak(reply)
                 } catch (error: Exception) {
+                    val reply = error.message ?: "Não consegui buscar a previsão do tempo."
                     if (loadingIndex < messages.size) messages[loadingIndex] =
                         JarvisMessage(
-                            error.message ?: "Não consegui buscar a previsão do tempo.",
+                            reply,
                             true
                         )
+                    speak(reply)
                 } finally {
                     isThinking = false
                 }
@@ -231,18 +275,16 @@ fun JarvisChatScreen(
             if (appCommand != "search") {
                 val reply = executeAppCommand(context, appCommand, prompt)
                 messages.add(JarvisMessage(reply, true))
+                speak(reply)
                 return
             }
         }
 
         if (!GeminiClient.hasApiKey(context)) {
             showSettings = true
-            messages.add(
-                JarvisMessage(
-                    "Para responder como um assistente de IA, configure sua chave do Gemini.",
-                    true
-                )
-            )
+            val reply = "Para responder como um assistente de IA, configure sua chave do Gemini."
+            messages.add(JarvisMessage(reply, true))
+            speak(reply)
             return
         }
 
@@ -260,12 +302,15 @@ fun JarvisChatScreen(
                 }
                 if (loadingIndex < messages.size) messages[loadingIndex] =
                     JarvisMessage(reply, true)
+                speak(reply)
             } catch (error: Exception) {
+                val reply = error.message ?: "Não consegui gerar uma resposta agora."
                 if (loadingIndex < messages.size) messages[loadingIndex] =
                     JarvisMessage(
-                        error.message ?: "Não consegui gerar uma resposta agora.",
+                        reply,
                         true
                     )
+                speak(reply)
             } finally {
                 isThinking = false
             }
