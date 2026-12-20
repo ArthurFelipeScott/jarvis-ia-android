@@ -209,4 +209,3 @@ fun readMemory(context: Context): String {
         return if (memories.isEmpty()) "Ainda não tenho nenhuma informação memorizada."
         else "Eu lembro de:\n• " + memories.sorted().joinToString("\n• ")
     }
-}
