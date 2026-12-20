@@ -5,8 +5,8 @@ Prototype Android assistant built with Kotlin and Jetpack Compose.
 ## Features
 
 - Android speech-to-text commands
-- Open WhatsApp
-- Search for a song and start Spotify playback
+- Prepare WhatsApp messages for review before opening the app
+- Search for a song and start Spotify playback after account authorization
 - Open Instagram
 - Text fallback for commands
 - Play Store fallback when an app is not installed
@@ -22,13 +22,16 @@ The chat uses the Gemini API. Add a Google AI Studio API key in the app settings
 Example commands:
 
 - "Abrir WhatsApp"
-- "Abrir Spotify"
-- "Tocar música no Spotify"
+- "Responder no WhatsApp Estou chegando"
+- "Tocar música chamada Baby Shark"
+- "Conectar Spotify"
 - "Abrir Instagram"
+
+For WhatsApp, confirm the draft in Jarvis, choose a conversation in WhatsApp, then tap **Send** yourself. Jarvis does not send messages silently.
 
 ## Spotify playback
 
-The app starts speech recognition when opened. To authorize Spotify, tap **Conectar Spotify** or ask Jarvis to play a song. Register this exact redirect URI in the Spotify Developer Dashboard:
+To authorize Spotify, ask Jarvis to play a song or say **Conectar Spotify**. Register this exact redirect URI in the Spotify Developer Dashboard:
 
 ```text
 jarvisia://callback

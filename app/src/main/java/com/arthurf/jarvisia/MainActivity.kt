@@ -1,6 +1,7 @@
 package com.arthurf.jarvisia
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -67,11 +68,25 @@ class MainActivity : ComponentActivity() {
         setContent {
             JarvisTheme {
                 JarvisChatScreen(
+                    authCallbackUri = authCallback.value,
+                    onAuthCallbackConsumed = { authCallback.value = null },
                     onMicPermissionGranted = {
                         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "O que devo fazer?")
+                        }
+                    },
+                    onConnectSpotify = { pendingTrack ->
+                        try {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                SpotifyAuth.authorizationUri(this, pendingTrack)
+                            )
+                            startActivity(intent)
+                            true
+                        } catch (_: ActivityNotFoundException) {
+                            false
                         }
                     }
                 )

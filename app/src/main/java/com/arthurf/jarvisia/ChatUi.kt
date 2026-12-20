@@ -3,6 +3,7 @@ package com.arthurf.jarvisia
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -59,7 +60,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
+fun JarvisChatScreen(
+    authCallbackUri: Uri?,
+    onAuthCallbackConsumed: () -> Unit,
+    onMicPermissionGranted: () -> Intent,
+    onConnectSpotify: (String?) -> Boolean
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -75,6 +81,41 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
     var apiKeyInput by remember { mutableStateOf(GeminiClient.getApiKey(context)) }
     var showSettings by remember { mutableStateOf(false) }
     var isThinking by remember { mutableStateOf(false) }
+    var pendingWhatsAppMessage by remember { mutableStateOf<String?>(null) }
+
+    fun playTrack(trackName: String) {
+        messages.add(JarvisMessage("Procurando “$trackName” e iniciando a reprodução no Spotify…", true))
+        scope.launch {
+            try {
+                val reply = withContext(Dispatchers.IO) {
+                    SpotifyAuth.playTrack(context, trackName)
+                }
+                messages.add(JarvisMessage(reply, true))
+            } catch (error: Exception) {
+                messages.add(
+                    JarvisMessage(
+                        error.message ?: "Não foi possível iniciar a reprodução no Spotify.",
+                        true
+                    )
+                )
+            }
+        }
+    }
+
+    fun requestTrack(trackName: String) {
+        if (SpotifyAuth.isConnected(context)) {
+            playTrack(trackName)
+        } else if (onConnectSpotify(trackName)) {
+            messages.add(
+                JarvisMessage(
+                    "Autorize o Jarvis no Spotify no navegador. Depois da autorização, vou iniciar “$trackName”.",
+                    true
+                )
+            )
+        } else {
+            messages.add(JarvisMessage("Não consegui abrir a autorização do Spotify.", true))
+        }
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -107,14 +148,42 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
         val prompt = text.trim()
         if (prompt.isEmpty() || isThinking) return
 
+        val whatsappMessage = parseWhatsAppReply(prompt)
         val spotifyTrack = extractTrackName(prompt)
-        val appCommand = if (spotifyTrack == null) detectAppCommand(prompt) else null
+        val isSpotifyConnectionRequest =
+            prompt.contains("conectar spotify", ignoreCase = true) ||
+                prompt.contains("autorizar spotify", ignoreCase = true)
+        val appCommand =
+            if (whatsappMessage == null && spotifyTrack == null && !isSpotifyConnectionRequest) {
+                detectAppCommand(prompt)
+            } else {
+                null
+            }
         messages.add(JarvisMessage(prompt, false))
         input = ""
 
+        if (whatsappMessage != null) {
+            pendingWhatsAppMessage = whatsappMessage
+            messages.add(
+                JarvisMessage(
+                    "Revise a mensagem e confirme para abrir o WhatsApp. Você ainda precisará escolher a conversa e tocar em Enviar.",
+                    true
+                )
+            )
+            return
+        }
+
         if (spotifyTrack != null) {
-            messages.add(JarvisMessage("Buscando “$spotifyTrack” no Spotify…", true))
-            launchSpotifyTrack(context, spotifyTrack)
+            requestTrack(spotifyTrack)
+            return
+        }
+
+        if (isSpotifyConnectionRequest) {
+            if (onConnectSpotify(null)) {
+                messages.add(JarvisMessage("Abrindo a autorização segura do Spotify no navegador.", true))
+            } else {
+                messages.add(JarvisMessage("Não consegui abrir a autorização do Spotify.", true))
+            }
             return
         }
 
@@ -154,6 +223,27 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
             } finally {
                 isThinking = false
             }
+        }
+    }
+
+    LaunchedEffect(authCallbackUri) {
+        val callback = authCallbackUri ?: return@LaunchedEffect
+        messages.add(JarvisMessage("Concluindo a conexão segura com o Spotify…", true))
+        try {
+            val result = withContext(Dispatchers.IO) {
+                SpotifyAuth.handleCallback(context, callback)
+            }
+            messages.add(JarvisMessage("Spotify conectado.", true))
+            result.pendingTrack?.let(::playTrack)
+        } catch (error: Exception) {
+            messages.add(
+                JarvisMessage(
+                    error.message ?: "Não foi possível concluir a conexão com o Spotify.",
+                    true
+                )
+            )
+        } finally {
+            onAuthCallbackConsumed()
         }
     }
 
@@ -232,6 +322,29 @@ fun JarvisChatScreen(onMicPermissionGranted: () -> Intent) {
             },
             dismissButton = {
                 TextButton(onClick = { showSettings = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    pendingWhatsAppMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { pendingWhatsAppMessage = null },
+            title = { Text("Confirmar mensagem") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingWhatsAppMessage = null
+                        messages.add(JarvisMessage(openWhatsAppDraft(context, message), true))
+                    }
+                ) {
+                    Text("Abrir WhatsApp")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingWhatsAppMessage = null }) {
                     Text("Cancelar")
                 }
             }
