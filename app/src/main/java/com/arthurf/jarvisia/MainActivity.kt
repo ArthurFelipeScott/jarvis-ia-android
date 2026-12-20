@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -67,6 +69,29 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+
+        pendingWhatsAppMessage?.let { message ->
+            AlertDialog(
+                onDismissRequest = { pendingWhatsAppMessage = null },
+                title = { Text("Confirmar resposta") },
+                text = { Text(message) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingWhatsAppMessage = null
+                            messages.add(JarvisMessage(openWhatsAppDraft(context, message), true))
+                        }
+                    ) {
+                        Text("Abrir WhatsApp")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingWhatsAppMessage = null }) {
+                        Text("Cancelar")
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -91,10 +116,26 @@ data class JarvisMessage(val text: String, val fromJarvis: Boolean)
 fun JarvisScreen(onMicPermissionGranted: () -> Intent) {
     val context = LocalContext.current
     val messages = remember { mutableStateListOf(
-        JarvisMessage("Olá! Posso abrir WhatsApp, buscar no Spotify ou abrir o Instagram.", true)
+        JarvisMessage(
+            "Olá! Posso abrir apps, buscar músicas no Spotify ou preparar uma resposta. " +
+                "Ex.: “tocar Baby” ou “responder no WhatsApp Estou chegando”.",
+            true
+        )
     ) }
     var input by remember { mutableStateOf("") }
     var listening by remember { mutableStateOf(false) }
+    var pendingWhatsAppMessage by remember { mutableStateOf<String?>(null) }
+
+    fun handleCommand(command: String) {
+        messages.add(JarvisMessage(command, false))
+        val replyText = parseWhatsAppReply(command)
+        if (replyText != null) {
+            pendingWhatsAppMessage = replyText
+            messages.add(JarvisMessage("Preparei uma resposta. Revise e confirme antes de abrir o WhatsApp.", true))
+        } else {
+            messages.add(JarvisMessage(executeCommand(context, command), true))
+        }
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -104,9 +145,7 @@ fun JarvisScreen(onMicPermissionGranted: () -> Intent) {
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()
         if (!spoken.isNullOrBlank()) {
-            messages.add(JarvisMessage(spoken, false))
-            val reply = executeCommand(context, spoken)
-            messages.add(JarvisMessage(reply, true))
+            handleCommand(spoken)
         } else {
             messages.add(JarvisMessage("Não consegui ouvir isso. Tente novamente.", true))
         }
@@ -135,8 +174,7 @@ fun JarvisScreen(onMicPermissionGranted: () -> Intent) {
     fun send(text: String) {
         val command = text.trim()
         if (command.isEmpty()) return
-        messages.add(JarvisMessage(command, false))
-        messages.add(JarvisMessage(executeCommand(context, command), true))
+        handleCommand(command)
         input = ""
     }
 
@@ -237,6 +275,24 @@ fun executeCommand(context: android.content.Context, rawCommand: String): String
         .trim()
 
     return when {
+        command.startsWith("tocar ") || command.startsWith("reproduzir ") ||
+            command.startsWith("buscar música") || command.startsWith("buscar musica") ||
+            command.contains("spotify") -> {
+            val query = extractAfter(command, listOf("tocar", "reproduzir", "buscar"))
+            val packageName = "com.spotify.music"
+            val launched = if (query.isNotBlank()) {
+                launchUri(context, "spotify:search:${Uri.encode(query)}")
+            } else {
+                launchPackage(context, packageName)
+            }
+            if (launched) {
+                if (query.isNotBlank()) "Buscando \"$query\" no Spotify. Escolha a faixa no app para começar a tocar."
+                else "Abrindo o Spotify."
+            } else {
+                openStore(context, packageName)
+                "O Spotify não está instalado."
+            }
+        }
         command.contains("whatsapp") -> {
             val packageName = "com.whatsapp"
             val intent = context.packageManager.getLaunchIntentForPackage(packageName)
@@ -247,21 +303,6 @@ fun executeCommand(context: android.content.Context, rawCommand: String): String
             } else {
                 openStore(context, packageName)
                 "O WhatsApp não está instalado."
-            }
-        }
-        command.contains("spotify") -> {
-            val query = extractAfter(command, listOf("tocar", "reproduzir", "buscar"))
-            val packageName = "com.spotify.music"
-            val launched = if (query.isNotBlank()) {
-                launchUri(context, "spotify:search:${Uri.encode(query)}")
-            } else {
-                launchPackage(context, packageName)
-            }
-            if (launched) {
-                if (query.isNotBlank()) "Buscando \"$query\" no Spotify." else "Abrindo o Spotify."
-            } else {
-                openStore(context, packageName)
-                "O Spotify não está instalado."
             }
         }
         command.contains("instagram") -> {
@@ -281,12 +322,40 @@ fun extractAfter(command: String, prefixes: List<String>): String {
         val index = command.indexOf(prefix)
         if (index >= 0) {
             val remainder = command.substring(index + prefix.length)
-                .replace(Regex("^\\s*(a música|a canção|música|canção|no spotify|na spotify)?\\s*"), "")
+                .replace(
+                    Regex("^\\s*(uma música|uma musica|a música|a musica|a canção|música|musica|canção|no spotify|na spotify)?\\s*"),
+                    ""
+                )
+                .replace(Regex("^(no|na) spotify\\s*"), "")
+                .replace(Regex("\\s+(no|na) spotify\\s*$"), "")
                 .trim()
             if (remainder.isNotEmpty()) return remainder
         }
     }
     return ""
+}
+
+fun parseWhatsAppReply(rawCommand: String): String? {
+    val command = rawCommand.trim()
+    val match = Regex(
+        "^(?:responder|responda|envie|enviar|mande|mandar)\\s+(?:uma mensagem\\s+)?(?:no whatsapp|pelo whatsapp|para o whatsapp|para whatsapp)\\s+(.+)$",
+        RegexOption.IGNORE_CASE
+    ).find(command) ?: return null
+    return match.groupValues[1].trim().takeIf(String::isNotEmpty)
+}
+
+fun openWhatsAppDraft(context: android.content.Context, message: String): String {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, message)
+        setPackage("com.whatsapp")
+    }
+    return try {
+        context.startActivity(intent)
+        "Rascunho aberto no WhatsApp. Escolha a conversa e toque em Enviar para mandar a mensagem."
+    } catch (_: android.content.ActivityNotFoundException) {
+        "Não encontrei o WhatsApp instalado. Instale o aplicativo e tente novamente."
+    }
 }
 
 fun launchPackage(context: android.content.Context, packageName: String): Boolean {
