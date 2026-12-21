@@ -35,3 +35,20 @@ jarvisia://callback
 ```
 
 The app uses Spotify Authorization Code with PKCE; it does not need a Client Secret. Playback through Spotify's Web API requires Premium and an available Spotify playback device. If no device appears, open Spotify on the phone and start playback once, then try the song command again.
+
+
+## Jarvis 2.0 — Function Calling
+
+Esta versão adiciona Function Calling na integração Gemini. O modelo pode solicitar ao aplicativo as funções locais declaradas: abrir alguns aplicativos conhecidos, consultar bateria, consultar modelo/versão do Android, abrir o despertador com um horário, abrir uma pesquisa no navegador e salvar/ler informações que o usuário pediu explicitamente para memorizar.
+
+As ações são executadas pelo código Android, não diretamente pela IA. O despertador ainda precisa ser confirmado/salvo no aplicativo Relógio; pesquisas são abertas no navegador. O acesso é limitado às funções implementadas no projeto.
+
+**Segurança da chave:** a chave continua armazenada localmente com Android Keystore, mas uma chave de API embutida/armazenada no próprio APK pode ser extraída por alguém com acesso ao aplicativo. Para distribuir o app a outras pessoas, use um backend/proxy seguro e restrinja a chave no Google AI Studio/Cloud.
+
+**Build:** a compilação não foi verificada neste ambiente porque o Gradle Wrapper precisou baixar o Gradle 8.7 e o ambiente estava sem acesso à internet.
+
+## Playlists no Spotify (v2.1)
+
+Peça por voz ou texto, por exemplo: "Cria uma playlist de rock dos anos 90" ou "Faz uma playlist chamada Treino com músicas animadas". O Jarvis escolhe as músicas, cria uma playlist **privada** na sua conta e devolve o link.
+
+Na primeira vez após atualizar, o app pede para autorizar o Spotify de novo (nova permissão de playlists). O redirect continua `jarvisia://callback`.
